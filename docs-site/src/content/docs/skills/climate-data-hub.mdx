@@ -1,0 +1,125 @@
+---
+title: Climate Data Hub
+description: Finds, inspects, and loads datasets from the CGIAR Climate Action Data Hub catalog. Needs only web fetch; Python is optional.
+sidebar:
+  order: 0
+---
+
+import { Tabs, TabItem, LinkCard, Aside } from '@astrojs/starlight/components';
+
+<Tabs>
+<TabItem label="Explanation">
+
+**Type:** Data discovery  
+**Skill file:** `.agents/skills/climate-data-hub/SKILL.md`  
+**Hub URL:** `https://cgiar-climate-data-hub.github.io/.well-known/agent-skills/climate-data-hub/SKILL.md`
+
+---
+
+The [Climate Action Data Hub](https://cgiar-climate-data-hub.github.io) is a catalog of openly
+licensed climate and agriculture data. Each dataset has a metadata record saying where the data
+is hosted and how to read it. This skill teaches an agent to use that catalog the way a careful
+person would: find a dataset that fits, read its record before touching the data, load only the
+part you need, and cite it.
+
+It is the entry point to the other skills. Ask it *"is there rainfall data for Kenya?"* or paste
+a Hub URL, and it hands off to the processing and plotting skills once the data is loaded.
+
+<Aside type="tip">
+The skill needs nothing installed. It works in any assistant that can fetch a web page; when the
+assistant cannot run code, it gives you the loading code with the URL already filled in.
+</Aside>
+
+## The four steps
+
+| Step | What the agent does | Hub endpoint it reads |
+|------|---------------------|-----------------------|
+| **1. Find** | Suggests one to three datasets that fit, with a reason for each | `/llms.txt` (every dataset, one line each); `/catalog.json` to filter by area, time, or variable |
+| **2. Inspect** | Reads the full record and picks one way to get the data | `/catalog/<id>/index.md` |
+| **3. Load** | Reads a small subset first, never the whole dataset unless you ask | The data host named in the record |
+| **4. Cite** | Gives the record's **Cite** line word for word with every result | — |
+
+## What it checks in a record
+
+Before loading anything, the agent tells you the dataset, the format, and the license. It also
+reads the parts of the record that change how the data should be used:
+
+| Field | Why it matters |
+|-------|----------------|
+| `access` | If `restricted`, you need an account or token. The agent asks for it and never invents one. |
+| `deprecated` | Marks an older release; the agent switches to the current one. |
+| `note` (record and per-variable) | Caveats such as projection, scale factors, units, or update lag, applied before any value is used. |
+| `cdh.usage.not_recommended_for` | If your goal is listed, the agent says so and suggests the record's `use_instead`. |
+| `data[]` | The ways to get the data — see below. |
+
+## How it picks a format
+
+A record often offers the same data several ways. The agent picks one, in this order:
+
+1. The one the record describes as **Primary access**, if any.
+2. **Zarr** for an area, time range, or point from a large dataset.
+3. **GeoTIFF** for a single map or file.
+4. An `https://` location over `s3://` or `gs://`.
+
+When a dataset is split across many files, the agent picks files from the record's file list
+(a CSV linked at the top of the record) rather than guessing file names.
+
+## Loading
+
+The skill ships tested loading code for each format the Hub serves:
+
+| Format | Python packages |
+|--------|-----------------|
+| Zarr | `xarray`, `zarr`, `fsspec`, `aiohttp` |
+| GeoTIFF | `rioxarray` |
+| Parquet | `pandas`, `pyarrow` |
+| Plain text | none |
+
+It also covers the two common failures: reads that hang behind a proxy, and environments with no
+`pip`.
+
+<Aside type="caution">
+If a data host is blocked where the agent runs, it names the host, gives you the code to run on
+your own machine, and stops. It does not substitute a different dataset.
+</Aside>
+
+## Works with the other skills
+
+| Next step | Skill |
+|-----------|-------|
+| Process loaded data | [`geospatial-cube-processor`](../geospatial-cube-processor/) |
+| Plot | [`notebook-plots`](../notebook-plots/), [`climate-dashboard`](../climate-dashboard/), `sciplot-skill` |
+| Data that is not on the Hub | [`climate-data-download`](../climate-data-download/), [`soil-data-download`](../soil-data-download/) |
+| Add a dataset to the Hub | [`cdh-metadata`](../cdh-metadata/) |
+
+If one of these is not installed, the agent fetches it from the Hub and follows it.
+
+</TabItem>
+<TabItem label="Agents">
+
+Install with the skills CLI:
+
+```bash
+npx skills add CGIAR-Climate-Data-Hub/skills --skill climate-data-hub
+```
+
+Or skip the install: paste the Hub URL at the top of this page into any assistant that can fetch
+web pages and ask it to follow the skill. The Hub's own
+[`llms.txt`](https://cgiar-climate-data-hub.github.io/llms.txt) points agents at the same file.
+
+**Example requests**
+
+```
+Is there livestock data on the Climate Action Data Hub? I want cattle density around Nairobi.
+```
+
+```
+https://cgiar-climate-data-hub.github.io/catalog/chirts-era5-daily/ - get me 2023 daily max
+temperature for a point at 0.5N 37.5E.
+```
+
+For the first request the agent reads `llms.txt`, recommends a dataset, reads its record, loads
+only a window around Nairobi, and ends with the record's citation.
+
+</TabItem>
+</Tabs>

@@ -36,6 +36,7 @@ export default defineConfig({
         {
           label: 'Skills',
           items: [
+            { label: 'Climate Data Hub', slug: 'skills/climate-data-hub' },
             { label: 'GCF Pipeline', slug: 'skills/gcf-pipeline' },
             { label: 'Climate Data Download', slug: 'skills/climate-data-download' },
             { label: 'Soil Data Download', slug: 'skills/soil-data-download' },
