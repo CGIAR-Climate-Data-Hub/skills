@@ -11,8 +11,9 @@ You combine climate datacubes (CHIRPS precipitation, CHIRTS temperature, AgERA5 
 radiation), soil datacubes (SoilGrids), and DSSAT to produce spatially-explicit yield maps.
 
 The two tools in play:
-- **aggeodata** — downloads and assembles weather/soil datacubes
-- **ag-cube-cm** — runs DSSAT across the datacubes, pixel by pixel
+- **aggeodata** — downloads and assembles weather/soil datacubes, or reads
+  point tables for an area's cells straight from the Zarr stores (`aggeodata.points`)
+- **ag-cube-cm** — runs DSSAT across the datacubes or the point tables, cell by cell
 
 ---
 
@@ -20,12 +21,13 @@ The two tools in play:
 
 Ask the user one question upfront if it's not already clear:
 
-> "Do you already have the weather and soil datacubes — NetCDF or Zarr, either works — or should I download and build them too?"
+> "Do you already have the weather and soil datacubes — NetCDF or Zarr, either works — or should I read the data for you?"
 
 | Situation | Config `mode` | What happens |
 |-----------|---------------|--------------|
 | Datacubes already on disk (`.nc` or `.zarr`) | `with_cubes` | Skip to DSSAT simulation; no aggeodata needed |
-| Need to download everything | `full_pipeline` | Download climate → build weather cube → download soil → build soil cube → simulate |
+| **No cubes, standard sources** (CHIRPS + CHIRTS + AgERA5) — **the default for a fresh analysis** | `on_demand` | Read the area's cells from the Zarr stores → simulate. No cubes written; ~25 s for a district season, ~4 min for a department over 5 seasons |
+| No cubes and you need other sources (NASA POWER, GEE) or want the cubes kept | `full_pipeline` | Download climate → build weather cube → download soil → build soil cube → simulate |
 
 ---
 
@@ -53,7 +55,7 @@ dependency, so a missing one is only a problem in `full_pipeline` mode:
 |--------|--------|
 | `ag-cube-cm` missing | Stop in either mode. Show install block A. |
 | `aggeodata` missing, mode `with_cubes` | **Fine — continue.** The core reads cubes by file format and never imports it. |
-| `aggeodata` missing, mode `full_pipeline` | Stop. Install the `pipeline` extra (block A) or aggeodata directly (block B). |
+| `aggeodata` missing, mode `full_pipeline` or `on_demand` | Stop. Install the `pipeline` extra (block A) or aggeodata directly (block B). `on_demand` needs `aggeodata.points` (the point reader). |
 | `mcp` missing | Only needed to run the MCP servers. Irrelevant when driving the package from Python. |
 | Any other import error | Show the exact error and ask the user to paste the full traceback |
 
@@ -98,6 +100,12 @@ Gather these from the user (defaults shown):
 - Planting date (YYYY-MM-DD)
 - Output directory (no spaces — Fortran constraint for working_path)
 
+**For `on_demand`:**
+- The area: admin unit name + country code + admin level (`feature`, `country_code`,
+  `adm_level`) — or a bounding box when there is no unit
+- Cell rule: `intersects` (default, weighted by the fraction inside) or `centre`
+- Suffix label for file naming
+
 **For `full_pipeline` only:**
 - Climate sources: defaults are CHIRPS (pr), CHIRTS (tasmax/tasmin), AgERA5 (rsds)
 - Suffix label for file naming (e.g., `"hnd_small"`)
@@ -122,6 +130,21 @@ Crop          : Maize, cultivar IB1072
 Planting      : 2021-05-15, 1 window
 Output        : outputs/hnd_small/yield_hnd_small.nc
 Working path  : <no-spaces-dir>/dssat_test
+
+Proceed? (yes/no)
+```
+
+For `on_demand`, name the area and the cell rule instead of a box, and say the data
+is read on demand:
+
+```
+Mode          : on_demand (no cubes written)
+Area          : Palmira, COL (adm 2) — every 0.05° cell touching it, weighted by the share inside
+Period        : 2019-01-01 to 2019-12-31  (sources end: CHIRPS 2026-10-31, CHIRTS 2026-11-26, AgERA5 2026-12-06)
+Data          : CHIRPS v3 (pr) + CHIRTS-ERA5 (tasmax/tasmin) + AgERA5 (rsds, nearest cell) + SoilGrids 1 km (6×6 mean per cell)
+Crop          : Maize, cultivar IB1072
+Planting      : 2019-03-15, 1 window
+Output        : outputs/palmira/yield_col_palmira.nc (+ .csv)
 
 Proceed? (yes/no)
 ```
@@ -265,6 +288,78 @@ management:
   fertilizer_schedule:  []
 ```
 
+**`on_demand` template** — the recommended mode for a fresh analysis. Climate and soil
+are read for the area's cells straight from the analysis-ready Zarr stores
+(`aggeodata.points`) and simulated; **no climate or soil cube is written**, only the
+yield NetCDF and a per-cell CSV.
+
+```yaml
+mode: on_demand
+
+output_dir: outputs/palmira       # yield_<suffix>.nc and yield_<suffix>.csv land here
+suffix:     col_palmira
+
+dates:
+  start: "2019-01-01"             # weather to read; cut to the earliest source end
+  end:   "2019-12-31"
+
+area:
+  cell_rule: intersects           # every 0.05° cell with part of its area inside the
+                                  # boundary (default); 'centre' = centre inside only
+  bbox: null                      # [xmin, ymin, xmax, ymax], only when feature is null
+  block_size: 300                 # cells per block side — bounds memory on big areas
+
+climate:                          # CF variable -> source; these are the only sources
+  tasmax: chirts                  # on_demand reads (CHIRTS-ERA5, CHIRPS v3, AgERA5)
+  tasmin: chirts
+  pr:     chirps
+  rsds:   agera5                  # ECMWF ARCO store — needs the ~/.cdsapirc key
+
+soil:
+  variables: [clay, sand, silt, bdod, cfvo, soc, phh2o, wv0010, wv0033, wv1500]
+  depths:    ["0-5", "5-15", "15-30", "30-60", "60-100"]
+  min_valid_pixels: 9             # of the 36 SoilGrids 1 km pixels in a cell
+
+batch: true                       # one DSSAT run per cell (all windows x seasons)
+
+simulation:
+  country:      Colombia
+  country_code: COL
+  model:        dssat
+  working_path: <no-spaces-dir>/dssat_work   # NO SPACES — Fortran constraint
+  ncores:       4
+  max_pixels:   null              # integer = a regular sample of that many cells
+  feature:      Palmira           # admin unit; null = use area.bbox
+  adm_level:    2
+  tav_amp:      record            # on_demand default; 'season' = as with_cubes
+
+crop:
+  name:     Maize
+  cultivar: IB1072
+
+management:
+  planting_date:        "2019-03-15"
+  n_planting_windows:   1
+  planting_window_days: 14
+  fertilizer_schedule:  []
+```
+
+In short — say these in the plan when they matter:
+
+- **Cells:** `intersects` keeps every 0.05° cell touching the boundary; district numbers
+  weight each cell by `inside_fraction` (per-cell yields are never scaled). `centre` is
+  the alternative.
+- **Soil:** the 6 × 6 SoilGrids 1 km pixels in a cell are averaged; fewer than
+  `soil.min_valid_pixels` (9) valid → no-data (flag 2).
+- **Radiation:** AgERA5 from the nearest 0.1° cell. **TAV/AMP:** from the whole record.
+- **Season fit:** against the earliest end date across the climate sources.
+- **Outputs:** the yield NetCDF (with `inside_fraction`, `soil_n_valid`,
+  `district_mean_weighted`, `district_coverage`, `window_rank_weighted`) and a per-cell CSV.
+
+Read [`references/on-demand.md`](references/on-demand.md) for the reasons, the output
+variables and the **limits** (sources, CDS key, memory, January sowings) before
+promising anything outside a standard district run.
+
 #### Reference variable choice
 
 `climate.reference_variable` picks the grid donor — every other climate variable
@@ -293,6 +388,10 @@ Fix any validation errors before proceeding. Common issues:
 - `working_path` contains spaces → use a path like `D:/dssat_test`
 - Weather/soil paths don't exist (for `with_cubes` mode)
 - Cultivar code not recognized by DSSAT
+- `on_demand`: neither `simulation.feature` nor `area.bbox` given, or a climate source
+  that does not carry that variable (e.g. `pr: chirts`)
+
+`ag-cube-cm template on_demand` prints the template above.
 
 ### Step 5 — Run the simulation
 
@@ -304,6 +403,11 @@ Add `--dry-run` first if the user wants to see what would happen without executi
 
 For `full_pipeline` mode this can take 10-60 minutes depending on area size and ncores.
 Intermediate outputs (climate/soil files) are cached — re-runs skip completed steps.
+
+For `on_demand` the run prints each stage's time (grid, cells, end dates, climate,
+soil, simulation). Measured: a district season (Palmira, 50 cells) ≈ 25 s; a department
+over five seasons (Huila, 709 cells × 5) ≈ 4 min, peak memory ≈ 440 MB. Nothing is
+cached between runs except the admin boundary file.
 
 ### Manual datacube fixes
 
@@ -340,11 +444,18 @@ mean_yield = ds["HWAM"].mean(dim=["planting_window", "year"])
 mean_yield.plot(cmap="YlGn")
 ```
 
+For `on_demand` results, report **district numbers from `district_mean_weighted`**
+(cells weighted by `inside_fraction`), say the cell rule, and give
+`district_coverage` when it is below 1 (part of the district had no data). The
+unweighted mean is in `district_mean_unweighted`; it gives a partly-inside edge cell
+the same say as an interior one. The best sowing window is `window_rank_weighted == 1`.
+
 **Typical summary metrics to report** (match the NetCDF's `flag.long_name = "0=ok 1=failed 2=no_data"`):
 ```
 pixels_ok       : N  flag=0  (DSSAT ran and produced Summary.OUT)
 pixels_failed   : N  flag=1  (DSSAT ran but produced no output — rc=99, wrong season, etc.)
-pixels_no_data  : N  flag=2  (NaN weather or soil — expected at grid edges / water bodies)
+pixels_no_data  : N  flag=2  (NaN weather or soil — expected at grid edges / water bodies;
+                              on_demand: also soil_n_valid < soil.min_valid_pixels)
 mean HWAM       : X kg/ha    (over flag=0 pixels)
 ```
 
@@ -518,6 +629,9 @@ It covers:
   needing reshape, climate/soil extent mismatch.
 - **Other** — `UnicodeEncodeError` on Windows paths, `ModuleNotFoundError`
   for `mcp`, slow runs from low `ncores`.
+- **`on_demand`** — no cells found, cells dropped by the soil threshold, AgERA5
+  401 (CDS key), Hugging Face 429 (set `HF_TOKEN`), a season left out by the
+  source end date, and why its yields differ from a cube run.
 
 For stacker-related failures (SIGABRT, boundary NaN, all-zero time coord),
 the troubleshooting doc also describes the in-place fixes — but
@@ -539,6 +653,7 @@ the "Manual datacube fixes" note in Step 5 above.
 
 *Evaluation examples: [evals/evals.json](evals/evals.json)*
 *Agent configuration reference: [references/agent-config.md](references/agent-config.md)*
+*`on_demand` rules, outputs and limits: [references/on-demand.md](references/on-demand.md)*
 *Troubleshooting (rc=99, skipped pixels, manual datacube fixes):
 [references/troubleshooting.md](references/troubleshooting.md)
 ([raw](https://raw.githubusercontent.com/CGIAR-Climate-Data-Hub/skills/main/.agents/skills/spatial-crop-modeler/references/troubleshooting.md))*

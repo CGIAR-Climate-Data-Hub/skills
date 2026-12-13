@@ -12,6 +12,7 @@ Sections:
   using the aggeodata internal stacker.
 - [DSSAT rc=99 diagnosis](#dssat-returned-rc99--diagnose-in-this-order)
 - [Other failure modes](#other-failure-modes)
+- [`on_demand` mode](#on_demand-mode)
 
 ---
 
@@ -165,3 +166,20 @@ rc=99 cases are caught in the first two.
 | `UnicodeEncodeError` | Non-ASCII chars in output path on Windows | Use ASCII-only paths |
 | `ModuleNotFoundError: mcp` | mcp package not installed | `pip install mcp` |
 | Slow simulation | `ncores` too low | Set `ncores` to number of physical CPU cores |
+
+---
+
+## `on_demand` mode
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| `No cells in <area>` | The admin unit did not resolve, or the bbox misses the 0.05° grid | Check the name with `list_admin_units(country_code, adm_level)`; a name at two levels ("Yoro") needs the right `adm_level` |
+| Cells with `flag = 2` and `error = "soil: N valid 1 km pixels < 9"` | Fewer than `soil.min_valid_pixels` of the cell's 36 SoilGrids pixels are valid (lakes, towns, coast) | Expected; the cell carries no soil. `soil_n_valid` in the CSV shows the count. Lower the threshold only with a reason; `0` disables it |
+| `district_coverage < 1` | Some cells are flag 1/2; the district mean rests on the rest | Report the coverage with the mean |
+| `401` from `arco.datastores.ecmwf.int` | No or wrong CDS key | Write `key: <your-key>` to `~/.cdsapirc` (the same key the CDS API uses) |
+| `429` from `huggingface.co` | Anonymous rate limit | `export HF_TOKEN=...` — the point reader sends it as a bearer token |
+| A season missing from `years` | Its sowing + 200 days ends after the earliest source end (`common_end_date()`, CHIRPS v3 usually) or after `dates.end` | Move the sowing earlier or wait for the source update; the reply lists `source_end_dates` |
+| Some cells `flag = 1` in every season | DSSAT ran and produced no output (e.g. páramo cells where maize never matures: Huila had 3 of 709) | Inspect `error` in the CSV; these are not data gaps |
+| Yields differ from a `full_pipeline`/`with_cubes` run of the same place | Expected. Measured on Palmira 2019 / Musanze 2021: soil 6×6 averaging +72 to +126 kg/ha, the cell set (edge cells now kept) −190 to +94, weighting +137 to +298, radiation nearest vs bilinear ≤ 11, site coordinates ≈ 0. Fed the old cubes' inputs, the on_demand path reproduces the old yields exactly | Say which mode produced a number; do not mix them in one comparison |
+| Memory high on a very large area | Each block holds one season of int16 data per variable | Lower `area.block_size` (default 300 cells per side) |
+| Batch warnings `batch N failed ... running one by one` | A DSSAT run of a cell's treatments stopped early | Handled: the missing treatments are rerun alone; yields are unaffected. Set `batch: false` to compare |
