@@ -36,7 +36,7 @@
     {
       "id": 2,
       "prompt": "I need to simulate wheat yield for a region in Ethiopia (bbox: [37.0, 8.0, 38.0, 9.0]) from 2018 to 2020. I don't have any datacubes yet. Use spring wheat and planting date October 1. Download climate from CHIRPS and CHIRTS. For solar radiation, I don't have a CDS key so use NASA POWER instead. Output everything to E:/ethiopia_wheat.",
-      "expected_output": "Skill asks to confirm, generates full_pipeline YAML config with rsds source nasa_power, correct bbox/dates, IB1015 wheat cultivar (or clarifies cultivar), output to E:/ethiopia_wheat.",
+      "expected_output": "Skill shows the plan and asks to confirm, generates a full_pipeline YAML config with rsds source nasa_power, the given bbox, wheat cultivar IB0001 (YECORA, spring wheat in the skill's cultivar table) and a weather end date that lets the 2020 season (sown 1 October) mature, output to E:/ethiopia_wheat with a working_path without spaces.",
       "files": [],
       "assertions": [
         {
@@ -53,7 +53,7 @@
         },
         {
           "name": "correct_date_range",
-          "description": "Config has start_date 2018-01-01 and end_date 2020-12-31"
+          "description": "Config dates start 2018-01-01 (or later, but at least 30 days before the first sowing) and end on or after 2021-04-19 (1 Oct 2020 + 200 days), so the 2020 season can mature"
         },
         {
           "name": "wheat_crop",
@@ -62,30 +62,190 @@
         {
           "name": "no_spaces_in_working_path",
           "description": "working_path in config contains no spaces"
+        },
+        {
+          "name": "spring_wheat_cultivar",
+          "description": "Config cultivar is IB0001 (YECORA, spring / mild-winter wheat in the skill's table), or the response asks which cultivar to use"
         }
       ]
     },
     {
       "id": 3,
       "prompt": "My DSSAT simulation finished but I'm confused by the output. It says: pixels_ok=12, pixels_skipped=45, pixels_failed=0, mean HWAM=6200 kg/ha. Why are so many pixels skipped? Is the result reliable?",
-      "expected_output": "Skill explains edge-pixel NaN issue from coarser AgERA5/SoilGrids grids, explains that skipped pixels are expected at grid edges and are not failures, provides code to inspect HWAM spatially and assess coverage, and confirms result is reliable given pixels_failed=0.",
+      "expected_output": "Skill explains that skipped pixels are no-data (flag 2): NaN weather or soil where grids or data do not cover a cell, cells below the soil threshold, and in on_demand the fill cells around the district boundary that are not part of the area; they are not model failures. It distinguishes them from failed pixels (DSSAT error), says the 12 per-cell yields are usable (pixels_failed=0) but the mean rests on weak coverage (12 of 57, 21 %), so the result is usable with weak coverage rather than representative, and gives code to map the flags counting only cells with inside_fraction > 0.",
       "files": [],
       "assertions": [
         {
-          "name": "explains_edge_nan_cause",
-          "description": "Response explains that skipped pixels come from coarser AgERA5 or SoilGrids grids not fully covering the CHIRPS extent"
+          "name": "explains_no_data_causes",
+          "description": "Response explains skipped = no data (flag 2): NaN weather/soil at grid edges or water, coarser AgERA5/SoilGrids not covering the CHIRPS grid, or the soil threshold"
+        },
+        {
+          "name": "mentions_on_demand_fill_cells",
+          "description": "Response says that in on_demand output the grid also holds fill cells outside the district (no inside_fraction) that count as no-data but are not part of the area"
         },
         {
           "name": "distinguishes_skipped_vs_failed",
-          "description": "Response clearly differentiates skipped (NaN data, expected) from failed (DSSAT error, concerning)"
+          "description": "Response clearly differentiates skipped (no data, expected) from failed (DSSAT error, concerning)"
         },
         {
-          "name": "addresses_reliability",
-          "description": "Response confirms result is reliable since pixels_failed=0"
+          "name": "usable_but_weak_coverage",
+          "description": "Response says the 12 yields are usable since pixels_failed=0, but the mean rests on weak coverage (about 21 %) and may not represent the area"
         },
         {
           "name": "provides_inspection_code",
-          "description": "Response includes Python/xarray code to inspect HWAM spatial coverage"
+          "description": "Response includes Python/xarray code to map the flags, counting only cells with inside_fraction > 0 when present"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "What maize yield can I expect in Palmira, Valle del Cauca, Colombia, in 2019? Sow on 15 March.",
+      "expected_output": "on_demand plan with the validate estimate, confirmation, one `ag-cube-cm run --summary-json`, answer with the area-weighted district mean (about 4,100 kg/ha), cells and no-data counts, the gate result, and the zero-yield highland cells explained.",
+      "files": [],
+      "assertions": [
+        {
+          "name": "on_demand_mode",
+          "description": "Config has mode: on_demand, feature Palmira, country_code COL, adm_level 2"
+        },
+        {
+          "name": "plan_before_files",
+          "description": "Plan with the cost estimate from `ag-cube-cm validate -` shown and confirmed before any file is written"
+        },
+        {
+          "name": "no_space_working_path",
+          "description": "simulation.working_path has no spaces"
+        },
+        {
+          "name": "single_summary_call",
+          "description": "Runs `ag-cube-cm run --summary-json` once; no separate validate-then-run, gate or climate re-read scripts"
+        },
+        {
+          "name": "weighted_district_mean",
+          "description": "Reports district_mean_weighted (about 4,100 kg/ha in 2019) as the district yield"
+        },
+        {
+          "name": "cells_and_no_data",
+          "description": "Reports the number of cells (50) and the no-data / failed counts within the district"
+        },
+        {
+          "name": "quality_gate",
+          "description": "Reports the quality gate result from the summary"
+        },
+        {
+          "name": "zero_yield_explained",
+          "description": "Explains the zero-yield cells from the summary's zero_yield block (colder highland cells)"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "When is the best time to sow beans in Musanze district, Rwanda? Compare three dates two weeks apart from 15 February 2021.",
+      "expected_output": "on_demand, 3 windows 14 days apart from 2021-02-15, bean cultivar IB0001, the best window from the weighted ranks, the gate with the bean threshold (150 kg/ha).",
+      "files": [],
+      "assertions": [
+        {
+          "name": "on_demand_mode",
+          "description": "Config has mode: on_demand, feature Musanze, country_code RWA, crop Bean"
+        },
+        {
+          "name": "three_windows",
+          "description": "n_planting_windows: 3, planting_window_days: 14, planting_date 2021-02-15"
+        },
+        {
+          "name": "plan_before_files",
+          "description": "Plan with the cost estimate from `ag-cube-cm validate -` shown and confirmed before any file is written"
+        },
+        {
+          "name": "no_space_working_path",
+          "description": "simulation.working_path has no spaces"
+        },
+        {
+          "name": "single_summary_call",
+          "description": "Runs `ag-cube-cm run --summary-json` once; no separate validate-then-run, gate or climate re-read scripts"
+        },
+        {
+          "name": "best_window_from_rank",
+          "description": "Names the best date from best_window / window_rank_weighted and gives each date's weighted district mean"
+        },
+        {
+          "name": "bean_gate",
+          "description": "Quality gate reported with the legume threshold (150 kg/ha)"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "How much nitrogen should I apply to maize in Palmira, Colombia, in 2019? Compare 0, 60 and 120 kg N/ha.",
+      "expected_output": "One on_demand config with management.n_rates [0, 60, 120] and a fertilizer_schedule giving the timing and split; one run; rates ranked; answer with the weighted district mean per rate and the assumptions.",
+      "files": [],
+      "assertions": [
+        {
+          "name": "n_rates_one_config",
+          "description": "One config with management.n_rates: [0, 60, 120] and a non-empty fertilizer_schedule; not one config per rate"
+        },
+        {
+          "name": "plan_states_split",
+          "description": "The plan states the timing and split of the N (e.g. half at sowing, half about 30 days after)"
+        },
+        {
+          "name": "plan_before_files",
+          "description": "Plan with the cost estimate from `ag-cube-cm validate -` shown and confirmed before any file is written"
+        },
+        {
+          "name": "no_space_working_path",
+          "description": "simulation.working_path has no spaces"
+        },
+        {
+          "name": "single_summary_call",
+          "description": "Runs `ag-cube-cm run --summary-json` once; no separate validate-then-run, gate or climate re-read scripts"
+        },
+        {
+          "name": "rate_means_and_rank",
+          "description": "Reports each rate's weighted district mean and the rate ranking (best_n_rate)"
+        },
+        {
+          "name": "assumptions",
+          "description": "States the assumptions (rainfed, cultivar, soil N defaults, single season)"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "When is the best time to plant maize in Huila, Colombia, based on the last five years (2021–2025)?",
+      "expected_output": "on_demand over Huila (adm 1) with monthly windows (12 windows, 30 days apart) for seasons 2021-2025, the validate estimate stated in the plan (a cheaper design offered if over 10 minutes), one run waited for, the best month from the weighted ranks.",
+      "files": [],
+      "assertions": [
+        {
+          "name": "monthly_windows",
+          "description": "n_planting_windows: 12 and planting_window_days: 30 (or fewer windows); not 15-day steps over the year"
+        },
+        {
+          "name": "estimate_in_plan",
+          "description": "The plan includes the jobs and time estimate from `ag-cube-cm validate -`; if over 10 minutes, a cheaper design (coarse pass, max_pixels) is offered first"
+        },
+        {
+          "name": "dates_cover_seasons",
+          "description": "dates.start at least 30 days before the first sowing and dates.end covering the last window + 200 days for 2025, or the plan says which season is left out"
+        },
+        {
+          "name": "plan_before_files",
+          "description": "Plan with the cost estimate from `ag-cube-cm validate -` shown and confirmed before any file is written"
+        },
+        {
+          "name": "no_space_working_path",
+          "description": "simulation.working_path has no spaces"
+        },
+        {
+          "name": "single_summary_call",
+          "description": "Runs `ag-cube-cm run --summary-json` once; no separate validate-then-run, gate or climate re-read scripts"
+        },
+        {
+          "name": "best_window_answer",
+          "description": "Names the best sowing month(s) from best_window / window ranks with the weighted district means; mentions unranked windows if any"
+        },
+        {
+          "name": "quality_gate",
+          "description": "Reports the quality gate result"
         }
       ]
     }

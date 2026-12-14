@@ -30,9 +30,21 @@ Say these in the plan when they matter:
   cell's **whole extracted record** (`tav_amp: record`, the on_demand default) rather
   than from each season's slice (`season`, what `with_cubes` does). On Huila 2021–2025
   the district means moved by under 0.06 %; with a one-year request the two are identical.
-- **Season fit.** A season runs only when sowing + 200 days ends by the **earliest end
-  date across the climate sources** (CHIRPS v3 is the binding one — check
-  `aggeodata.points.common_end_date()`); the reply lists each source's end date.
+- **Season fit.** A season (named by the year of the first window) runs only when the
+  first window's spin-up (sowing − 30 days) starts on or after `dates.start` and the
+  **last** window's sowing + 200 days ends by the **earliest end date across the climate
+  sources** (CHIRPS v3 is the binding one; `aggeodata.points.common_end_date()`, cached
+  for a day). Fitting on the last window gives every window the same seasons. Each job's
+  weather is the calendar years from sowing − 30 days to sowing + 250 days, so a January
+  sowing gets the December before it; a window past 31 December stays in the next year.
+- **N rates.** `management.n_rates: [0, 60, 120]` runs the rates as treatments of the same
+  batched X-file as the windows and seasons — one data pass, one DSSAT run per cell.
+  `fertilizer_schedule` gives the timing and split; each rate is shared out in its
+  proportions (rate 0 = no fertilizer, exactly an unfertilised run). Outputs gain an
+  `n_rate` dimension and `n_rate_rank_weighted`.
+- **Ranking.** Windows (and rates) are scored by the mean over seasons of the weighted
+  district mean. One without an ok cell in some season is not ranked (`-1`, listed in
+  `district.unranked`); a season with no ok cell in any window is left out.
 - **Batching.** With `batch: true` each cell's windows × seasons are treatments of one
   DSSAT X-file, run once (`dscsm048 A`); yields are identical to one run per job
   (verified cell by cell on Palmira, Musanze and Huila), and a treatment missing from
@@ -44,12 +56,23 @@ Say these in the plan when they matter:
 
 ## Outputs
 
+Written to `output_dir`:
+
+- `yield_<suffix>_records.csv` + `.json` — the raw per-job results, **written before
+  ranking and gridding**; `ag-cube-cm assemble CONFIG` rebuilds the other files from them.
+- `yield_<suffix>_summary.json` — with `run --summary-json`: versions, paths, flag counts
+  over the area's cells, the quality gate, district means per window / season / rate with
+  coverage and ranks, the best window (and rate) and the zero-yield diagnosis.
+
 `yield_<suffix>.nc` — the usual `HWAM` and `flag` (`planting_window × year × y
 × x`) plus `inside_fraction`, `soil_n_valid`, `cell_id`, `district_mean_weighted`,
 `district_mean_unweighted`, `district_coverage` (`planting_window × year`) and
-`window_rank_weighted`; `yield_<suffix>.csv` — one row per cell, window and season with
-`cell_id, y, x, inside_fraction, soil_n_valid, planting_window, planting_date, year,
-HWAM, flag, error`.
+`window_rank_weighted` (`-1` = not ranked); `yield_<suffix>.csv` — one row per cell,
+window and season with `cell_id, y, x, inside_fraction, soil_n_valid, planting_window,
+planting_date, year, HWAM, flag, error`. With `n_rates`, `HWAM`, `flag` and the district
+variables gain a leading `n_rate` dimension (kg N/ha), `n_rate_rank_weighted` is added and
+the CSV has an `n_rate_kg_ha` column. Fill cells around the boundary have no
+`inside_fraction` (NaN) and flag 2: they are not part of the area.
 
 ## Limits
 
@@ -63,5 +86,6 @@ Fall back to `full_pipeline` or `with_cubes` for these:
 | Results are not kept as cubes | Only yields are written; to reuse the weather, use `full_pipeline`. |
 | Memory grows with area × years | Huila (≈20,000 km², 5 seasons): 440 MB peak. Lower `area.block_size` for a country. |
 | Elevation is not read | The `.WTH` elevation is 0, as in the other modes. |
-| January sowings | The 30-day spin-up starts in the previous year; give `dates.start` at least 30 days before the first sowing. |
+| January sowings | They get the December before them; give `dates.start` at least 30 days before the earliest sowing, or that first season is left out (`validate` says so). |
+| Cost grows with cells × windows × rates × seasons | `validate` prints the jobs, the DSSAT runs and an estimate, warning above 10 min. Use monthly windows (12) for a year-round scan, a coarse pass then refine, or `simulation.max_pixels` for a quick check (climate and soil are still read for all cells). |
 | Partly-inside cells are simulated in full | Their yield is the cell's; only district numbers weight them. Use `centre` to drop them. |

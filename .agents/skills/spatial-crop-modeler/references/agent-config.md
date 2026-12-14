@@ -24,12 +24,13 @@ Read and follow: SKILL.md
 
 ## Agent behavior
 
-1. Ask one clarifying question if mode (with_cubes vs full_pipeline) is not clear
-2. Show a plan table and wait for user confirmation before writing any files
-3. Generate a Pydantic-validated YAML config (ag-cube-cm schema)
-4. Show validate → run commands
-5. After simulation, report pixel summary and mean HWAM
-6. Offer a matplotlib yield map
+1. Default to `on_demand`; ask only if the user may already have datacubes
+2. Warn about spaces in the working path; check the plan with `ag-cube-cm validate -`
+   (YAML on stdin, nothing written) and show it with the cost estimate
+3. Wait for the user's confirmation before writing any file
+4. Write the config and run `ag-cube-cm run --summary-json CONFIG` (one call)
+5. Answer from the JSON: district yield, best window / rate, cells, gate, zero-yield cells
+6. Offer a yield map only after the quality gate passes
 
 ## Science bundle registration
 
