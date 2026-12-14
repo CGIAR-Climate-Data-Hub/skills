@@ -53,6 +53,15 @@ Say these in the plan when they matter:
   Hugging Face organisation **at pinned revisions**, so a rerun reads the same data
   after the stores are updated; `HF_TOKEN` is sent when set. The AgERA5 ARCO store has
   no revisions.
+- **Boundaries.** Admin units come from a pinned geoBoundaries release (snapshot
+  `1c423398df24…`, gbOpen build of 6 Nov 2026): the "current" release changes without
+  notice — Huila had 698 cells with an older cached file and has 709 with this one. The
+  cache file name carries the release, so a cached file never stands in for another one.
+  The release is in the NetCDF attributes (`geoboundaries_release`, `geoboundaries_url`,
+  `boundary_unit`), the records JSON and the summary (`area.boundary`). To change it:
+  `area.boundary_release` in the config (a snapshot id, or `current` for the live API) or
+  the `GEOBOUNDARIES_RELEASE` environment variable; the package pin moves only with a
+  release of aggeodata / ag-cube-cm.
 
 ## Outputs
 

@@ -92,9 +92,18 @@ Working path  : D:/dssat_work
 Proceed? (yes/no)
 ```
 
-**Do not write any file until the user confirms.** If the estimate is over 10 minutes,
-offer a cheaper design first (next section). A prompt that already says the plan is
-confirmed counts as the yes, but still say the space-in-path warning first.
+**Do not write any file until the user confirms.** A prompt that already says the plan
+is confirmed counts as the yes, but still say the space-in-path warning first.
+
+**Estimate above 10 minutes — always one line, even when the plan is pre-confirmed:**
+state the estimate and the cheaper option together, e.g.
+
+> "This is ~23 min (41,880 jobs); a coarse pass on one season (~5 min) or `max_pixels: 100`
+> (~3 min) would be faster."
+
+Then wait for the choice — or, when the user has already confirmed, proceed with the
+plan as confirmed. Cheaper options: fewer windows (monthly = 12), one season first, a
+smaller area, `max_pixels` (next section).
 
 ### Designing sowing-date and nitrogen studies
 
@@ -156,6 +165,7 @@ area:
                                   # the share inside; 'centre' = centre inside only
   bbox: null                      # [xmin, ymin, xmax, ymax], only when feature is null
   block_size: 300                 # cells per block side — bounds memory on big areas
+  boundary_release: null          # geoBoundaries release; null = the pinned one
 
 climate:                          # the only sources on_demand reads
   tasmax: chirts
@@ -219,6 +229,10 @@ Without `n_rates` the schedule is applied as written. With it, the outputs gain 
   the whole record. **Elevation** is not read (`.WTH` elevation 0).
 - **Sources:** CHIRPS v3, CHIRTS-ERA5 and AgERA5 only (NASA POWER or GEE →
   `full_pipeline`); AgERA5 needs the CDS key; one 0.05° grid.
+- **Boundaries:** admin units come from a **pinned geoBoundaries release** (like the Zarr
+  revisions), recorded in the NetCDF (`geoboundaries_release`) and the summary
+  (`area.boundary`). Change it only on purpose: `area.boundary_release` (a snapshot id,
+  or `current`) or the `GEOBOUNDARIES_RELEASE` environment variable.
 - **Outputs:** yields only — no cubes are kept (to reuse the weather → `full_pipeline`).
 - **Cost:** measured on a laptop, a district season (Palmira, 50 cells) ≈ 20 s; a
   department over five seasons, one window (Huila, 709 cells × 5) ≈ 4 min; memory grows
